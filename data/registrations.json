@@ -248,12 +248,13 @@
       "firstName": "Lorenzo",
       "lastName": "Baldo",
       "nickname": "CEOBaldo",
-      "passwordSalt": "03d64785fc1b4c0bef784e8a23d8f5f6",
-      "passwordHash": "6e71d8f3ed6117b7a813c50bb0a381379570c072ac995644d284aa854bb152f7",
+      "passwordSalt": "775435e8f88a78e4c252828bae150a2b",
+      "passwordHash": "8a03d7ccc1e92a6625cc181510d2ee6435e1b7dc9172aa753969f0590adb13bb",
       "teamId": "7b3dfbbb-5a23-4ad9-a47c-19478f4e8e71",
       "killerPreference": "no",
       "attending": true,
-      "createdAt": "2026-11-09T13:27:15.102Z"
+      "createdAt": "2026-11-09T13:27:15.102Z",
+      "passwordVersion": "11af5515-dee4-449b-a1f0-39e9bd1866a1"
     },
     {
       "id": "72f25942-d377-4f75-89a0-bfd001fbfcc5",
