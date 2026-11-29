@@ -14,7 +14,7 @@ const scrypt = promisify(scryptCallback);
 const normalized = value => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('it');
 const nameKey = (first, last) => JSON.stringify([normalized(first), normalized(last)]);
 const hashToken = value => createHash('sha256').update(value).digest('hex');
-const publicUser = ({ passwordHash, passwordSalt, pinHash, pinSalt, passwordVersion, ...user }) => ({ ...user, profileImage: user.profileImage ?? null });
+const publicUser = ({ passwordHash, passwordSalt, pinHash, pinSalt, passwordVersion, killerPreference, ...user }) => ({ ...user, profileImage: user.profileImage ?? null });
 const currentCredentials = (user, session) => (user.passwordVersion ?? null) === (session.passwordVersion ?? null);
 class ApiError extends Error { constructor(status, message) { super(message); this.status = status; } }
 function teamColor(value, teams, teamId = null) {
@@ -136,7 +136,7 @@ export async function createApp({ dataFile = path.join(root, 'data/registrations
             for (const candidate of data.users.filter(item => nameKey(item.firstName, item.lastName) === key)) {
               if (await passwordMatches(candidate, password)) throw new ApiError(409, 'Esiste già un profilo con questi dati e questa password. Usa «Accedi».');
             }
-            const item = { id: randomUUID(), firstName, lastName, nickname, passwordSalt, passwordHash, teamId: null, killerPreference: 'undecided', attending: true, createdAt: new Date().toISOString() };
+            const item = { id: randomUUID(), firstName, lastName, nickname, passwordSalt, passwordHash, teamId: null, attending: true, createdAt: new Date().toISOString() };
             data.users.push(item); return item;
           });
         } else {
@@ -161,10 +161,9 @@ export async function createApp({ dataFile = path.join(root, 'data/registrations
         if (session.role !== 'admin') throw new ApiError(403, 'Accesso riservato all’organizzatore.');
         const data = await store.read();
         const cell = value => `"${String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""')}"`;
-        const preference = { yes: 'Disponibile', no: 'Preferisce di no', undecided: 'Indifferente' };
-        const rows = [['Nome', 'Cognome', 'Soprannome', 'Squadra', 'Partecipazione', 'Assassino', 'Colore squadra'], ...data.users.map(user => {
+        const rows = [['Nome', 'Cognome', 'Soprannome', 'Squadra', 'Partecipazione', 'Colore squadra'], ...data.users.map(user => {
           const team = data.teams.find(team => team.id === user.teamId);
-          return [user.firstName, user.lastName, user.nickname, team?.name || '', user.attending ? 'Confermata' : 'Rinunciata', preference[user.killerPreference], team ? teamColorLabel(team.color) : ''];
+          return [user.firstName, user.lastName, user.nickname, team?.name || '', user.attending ? 'Confermata' : 'Rinunciata', team ? teamColorLabel(team.color) : ''];
         })];
         res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="partecipanti.csv"' });
         res.end('\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n')); return;
@@ -235,10 +234,6 @@ export async function createApp({ dataFile = path.join(root, 'data/registrations
             user.profileImage = body.profileImage;
           }
           if (body.nickname !== undefined) user.nickname = field(body.nickname, 'Soprannome', 32);
-          if (body.killerPreference !== undefined) {
-            if (!['yes', 'no', 'undecided'].includes(body.killerPreference)) throw new ApiError(400, 'Preferenza non valida.');
-            user.killerPreference = body.killerPreference;
-          }
           if (body.attending !== undefined) {
             if (typeof body.attending !== 'boolean') throw new ApiError(400, 'Partecipazione non valida.');
             user.attending = body.attending;

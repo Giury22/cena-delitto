@@ -7,8 +7,8 @@
   <meta name="description" content="Un posto a tavola, una squadra e un mistero da risolvere. Conferma la tua presenza alla cena con delitto.">
   <title>Cena con delitto · Il tuo posto a tavola</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=7">
-  <script type="module" src="/app.js?v=10"></script>
+  <link rel="stylesheet" href="/styles.css?v=8">
+  <script type="module" src="/app.js?v=11"></script>
 </head>
 <body>
   <a class="skip" href="#main">Vai al contenuto</a>
@@ -28,6 +28,11 @@
         <button class="button danger" id="confirm-delete" type="submit">Elimina</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="photo-upload-dialog" class="photo-upload-dialog" aria-labelledby="photo-upload-title" aria-describedby="photo-upload-progress">
+    <div class="upload-spinner" aria-hidden="true"></div>
+    <h2 id="photo-upload-title">Caricamento foto</h2>
+    <p id="photo-upload-progress" role="status"></p>
   </dialog>
   <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="photo-title" aria-describedby="photo-description">
     <div class="dialog-top"><span class="eyebrow">FOTO PROFILO</span><button type="button" class="icon-button" id="close-photo" aria-label="Chiudi la foto" autofocus>×</button></div>

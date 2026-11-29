@@ -86,12 +86,14 @@ test('i profili con PIN precedente restano accessibili e non espongono gli hash'
   assert.equal((await call('/api/auth/register', 'POST', person())).status, 409);
 });
 
-test('squadre, modifiche simultanee e preferenze private', async t => {
-  const { call, dataFile } = await fixture(t);
+test('squadre, modifiche simultanee e compatibilità con le vecchie preferenze', async t => {
+  const { call, dataFile, store } = await fixture(t);
   const a = await call('/api/auth/register', 'POST', person('Anna'));
   const b = await call('/api/auth/register', 'POST', person('Luca'));
   const created = await call('/api/teams', 'POST', { name: 'I sospetti', color: 'red' }, a.cookie);
   const teamId = created.body.user.teamId;
+  assert.equal(created.body.user.killerPreference, undefined);
+  await store.mutate(data => { data.users[0].killerPreference = 'no'; });
   assert.equal(created.body.teams.length, 1);
   assert.equal((await call('/api/teams', 'POST', { name: ' i SOSPETTI ', color: 'blue' }, b.cookie)).status, 409);
   const updates = await Promise.all([
@@ -99,14 +101,15 @@ test('squadre, modifiche simultanee e preferenze private', async t => {
     call('/api/team', 'PATCH', { teamId }, b.cookie)
   ]);
   assert.ok(updates.every(item => item.status === 200));
+  assert.equal(updates[0].body.user.killerPreference, undefined);
   const current = (await call('/api/state', 'GET', undefined, b.cookie)).body;
   assert.equal(current.teams[0].members.length, 2);
   assert.deepEqual(Object.keys(current.teams[0].members[0]).sort(), ['attending', 'id', 'nickname', 'profileImage']);
   const persisted = JSON.parse(await readFile(dataFile, 'utf8'));
-  assert.equal(persisted.users[0].killerPreference, 'yes');
+  assert.equal(persisted.users[0].nickname, 'Ombra');
+  assert.equal(persisted.users[0].killerPreference, 'no');
   assert.equal(persisted.users[1].teamId, teamId);
   assert.equal((await call('/api/team', 'PATCH', { teamId: 'missing' }, a.cookie)).status, 404);
-  assert.equal((await call('/api/me', 'PATCH', { killerPreference: 'invalid' }, a.cookie)).status, 400);
   const left = await call('/api/team', 'PATCH', { teamId: null }, b.cookie);
   assert.equal(left.body.user.teamId, null);
   assert.equal((await call('/api/me', 'PATCH', { attending: false }, a.cookie)).body.user.attending, false);
@@ -130,13 +133,13 @@ function photoWithMetadata(length) {
   return 'data:image/png;base64,' + Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString('base64');
 }
 
-test('foto personale: salvataggio, ritorno al profilo, squadre, privacy del ruolo e rimozione', async t => {
+test('foto personale: salvataggio, ritorno al profilo, squadre e rimozione', async t => {
   const { call, dataFile } = await fixture(t);
   const owner = await call('/api/auth/register', 'POST', person('Foto'));
   const other = await call('/api/auth/register', 'POST', person('Complice'));
   assert.equal(owner.body.user.profileImage, null);
   assert.equal((await call('/api/me', 'PATCH', { profileImage: profilePhoto })).status, 401);
-  const saved = await call('/api/me', 'PATCH', { profileImage: profilePhoto, killerPreference: 'yes' }, owner.cookie);
+  const saved = await call('/api/me', 'PATCH', { profileImage: profilePhoto }, owner.cookie);
   assert.equal(saved.status, 200);
   assert.equal(saved.body.user.profileImage, profilePhoto);
   const login = await call('/api/auth/login', 'POST', person('Foto'));
@@ -146,16 +149,12 @@ test('foto personale: salvataggio, ritorno al profilo, squadre, privacy del ruol
   const joined = await call('/api/team', 'PATCH', { teamId: created.body.user.teamId }, other.cookie);
   const member = joined.body.teams[0].members.find(user => user.id === owner.body.user.id);
   assert.equal(member.profileImage, profilePhoto);
-  assert.equal(member.killerPreference, undefined);
   assert.equal(member.firstName, undefined);
   assert.deepEqual((await call('/api/state')).body, { role: 'guest' });
   const admin = await call('/api/auth/admin', 'POST', { ...adminIdentity, password });
   assert.equal(admin.body.users.find(user => user.id === owner.body.user.id).profileImage, profilePhoto);
-  for (const killerPreference of ['no', 'undecided', 'yes']) {
-    const updated = await call('/api/me', 'PATCH', { nickname: 'Foto aggiornata', killerPreference }, owner.cookie);
-    assert.equal(updated.body.user.profileImage, profilePhoto);
-    assert.equal((await call('/api/state', 'GET', undefined, owner.cookie)).body.user.killerPreference, killerPreference);
-  }
+  const updated = await call('/api/me', 'PATCH', { nickname: 'Foto aggiornata' }, owner.cookie);
+  assert.equal(updated.body.user.profileImage, profilePhoto);
   await call('/api/me', 'PATCH', { profileImage: null, userId: owner.body.user.id }, other.cookie);
   assert.equal((await call('/api/state', 'GET', undefined, owner.cookie)).body.user.profileImage, profilePhoto);
   const removed = await call('/api/me', 'PATCH', { profileImage: null }, owner.cookie);
@@ -215,7 +214,6 @@ test('immagini non valide e troppo grandi non cambiano il profilo; compatibilit�
   await store.mutate(data => { delete data.users[0].profileImage; });
   const legacy = await call('/api/state', 'GET', undefined, owner.cookie);
   assert.equal(legacy.body.user.profileImage, null);
-  assert.equal((await call('/api/me', 'PATCH', { killerPreference: 'no' }, owner.cookie)).status, 200);
 });
 
 test('foto oltre 16 KB: sostituzione e limiti identici in locale e nelle funzioni Netlify', async t => {
@@ -469,6 +467,7 @@ test('amministrazione, CSV, controlli accesso, origine e sessione firmata', asyn
   const csv = await call('/api/admin/export', 'GET', undefined, admin.cookie);
   assert.equal(csv.status, 200);
   assert.ok(csv.body.includes("'=1+1"));
+  assert.ok(!csv.body.includes('Assassino'));
   assert.ok(!csv.body.includes('pinHash'));
   assert.ok(!csv.body.includes('passwordHash'));
   const parts = user.cookie.split('=')[1].split('.');
@@ -483,7 +482,7 @@ test('solo admin reimposta la password: conserva il profilo, protegge il segreto
   const registered = await call('/api/auth/register', 'POST', person());
   const other = await call('/api/auth/register', 'POST', person('Altro'));
   await call('/api/teams', 'POST', { name: 'Da conservare', color: 'purple' }, registered.cookie);
-  await call('/api/me', 'PATCH', { nickname: 'Sempre io', killerPreference: 'yes', attending: false }, registered.cookie);
+  await call('/api/me', 'PATCH', { nickname: 'Sempre io', attending: false }, registered.cookie);
   const before = JSON.parse(await readFile(dataFile, 'utf8'));
   const route = `/api/admin/users/${registered.body.user.id}/password`;
   const newPassword = ' nuova 🍝 password ';
